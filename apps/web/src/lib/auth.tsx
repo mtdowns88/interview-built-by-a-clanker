@@ -33,14 +33,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    // Ignore the answer if the token changed meanwhile (sign-in or sign-out):
+    // a late 401 for an old token must not delete the new one, and a late
+    // success must not sign a user back in after they signed out.
+    let cancelled = false;
+
     api
       .get<User>("/auth/me")
       .then((u) => {
-        setUser(u);
+        if (!cancelled) setUser(u);
       })
       .catch((err) => {
+        if (cancelled) return;
         // 401: token invalid/expired. 404: token is valid but its user no
-        // longer exists (e.g. the in-memory API restarted). Either way it's stale.
+        // longer exists. Either way it's stale.
         if (
           err instanceof ApiError &&
           (err.status === 401 || err.status === 404)
@@ -49,7 +55,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setToken(null);
         }
       })
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [token]);
 
   const login = useCallback((response: AuthResponse) => {

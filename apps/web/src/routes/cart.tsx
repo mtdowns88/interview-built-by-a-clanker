@@ -5,6 +5,7 @@ import { api } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { queryClient } from "~/lib/queryClient";
 import { CartItem } from "~/components/CartItem";
+import { ActionError, ErrorMessage } from "~/components/ErrorMessage";
 import type { Cart } from "@acme/shared";
 
 export const Route = createFileRoute("/cart")({
@@ -15,7 +16,7 @@ function CartPage() {
   const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
 
-  const { data: cart, isLoading } = useQuery({
+  const { data: cart, isLoading, error, refetch } = useQuery({
     queryKey: ["cart"],
     queryFn: () => api.get<Cart>("/cart"),
     enabled: !!user,
@@ -58,6 +59,12 @@ function CartPage() {
 
   const isUpdating = updateQuantity.isPending || removeItem.isPending;
 
+  // Show whichever cart change failed most recently.
+  const actionError =
+    updateQuantity.submittedAt >= removeItem.submittedAt
+      ? { action: "update quantity", error: updateQuantity.error }
+      : { action: "remove item", error: removeItem.error };
+
   // Still checking a saved token: don't flash the signed-out state.
   if (authLoading) {
     return <div className="animate-pulse h-64 bg-gray-100 rounded-xl" />;
@@ -89,6 +96,18 @@ function CartPage() {
     );
   }
 
+  // A failed load isn't an empty cart. (If a background refresh fails while a
+  // cart is already showing, keep showing it.)
+  if (error && !cart) {
+    return (
+      <ErrorMessage
+        title="Couldn't load your cart"
+        error={error}
+        onRetry={() => refetch()}
+      />
+    );
+  }
+
   if (!cart || cart.items.length === 0) {
     return (
       <div className="text-center py-16">
@@ -111,6 +130,8 @@ function CartPage() {
   return (
     <div>
       <h1 className="text-3xl font-bold text-gray-900 mb-8">Your Cart</h1>
+
+      <ActionError action={actionError.action} error={actionError.error} />
 
       <div className="flex flex-col lg:flex-row gap-8">
         <div className="flex-1 space-y-4">

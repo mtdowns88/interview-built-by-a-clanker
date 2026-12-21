@@ -11,6 +11,7 @@ export {
   registerSchema,
   loginSchema,
   userSchema,
+  MAX_PASSWORD_LENGTH,
   type RegisterInput,
   type LoginInput,
   type User,
@@ -19,6 +20,7 @@ export {
 
 export {
   cartItemSchema,
+  MAX_CART_QUANTITY,
   addToCartSchema,
   updateCartItemSchema,
   type CartItem,

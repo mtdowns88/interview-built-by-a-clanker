@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import type { Order } from "@acme/shared";
+import { ErrorMessage } from "~/components/ErrorMessage";
 
 export const Route = createFileRoute("/orders")({
   component: OrdersPage,
@@ -16,7 +17,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 function OrdersPage() {
   const { user, isLoading: authLoading } = useAuth();
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["orders"],
     queryFn: () => api.get<{ orders: Order[] }>("/orders"),
     enabled: !!user,
@@ -56,11 +57,14 @@ function OrdersPage() {
     );
   }
 
-  if (error) {
+  // Keep showing orders if only a background refresh failed.
+  if (error && !data) {
     return (
-      <p className="text-center py-16 text-red-600">
-        Couldn't load your orders: {error.message}
-      </p>
+      <ErrorMessage
+        title="Couldn't load your orders"
+        error={error}
+        onRetry={() => refetch()}
+      />
     );
   }
 

@@ -47,6 +47,21 @@ rm apps/api/data/db.json
 
 The file is meant for one API process at a time. Two processes writing the same file will overwrite each other's changes.
 
+### Testing
+
+```bash
+pnpm test        # every package, through Turborepo
+pnpm typecheck   # includes the test files
+```
+
+Inside a package, `pnpm test:watch` re-runs tests as you edit.
+
+| Package | What's covered | How |
+|---|---|---|
+| `packages/shared` | Validation schemas | Vitest unit tests |
+| `apps/api` | Every route, auth and token checks, cross-user isolation, CORS, config | Vitest with Fastify's `inject`. Each test file gets its own temporary data file, so tests never touch `apps/api/data/db.json` |
+| `apps/web` | API client, auth state, components, and each page rendered through the real router | Vitest, jsdom and Testing Library, with `fetch` stubbed per test |
+
 ## Your Task
 
 There are bugs scattered throughout the frontend, backend, and shared packages. Some will be immediately obvious (build failures, runtime crashes), while others are more subtle (incorrect behavior, broken features).

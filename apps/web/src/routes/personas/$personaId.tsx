@@ -1,10 +1,14 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { api } from "~/lib/api";
+import { api, ApiError } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { queryClient } from "~/lib/queryClient";
 import { StarRating } from "~/components/StarRating";
+import { ActionError, ErrorMessage } from "~/components/ErrorMessage";
 import type { Persona, Cart } from "@acme/shared";
+
+const isNotFound = (err: unknown) =>
+  err instanceof ApiError && err.status === 404;
 
 export const Route = createFileRoute("/personas/$personaId")({
   component: PersonaDetailPage,
@@ -15,9 +19,16 @@ function PersonaDetailPage() {
   const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
 
-  const { data: persona, isLoading } = useQuery({
+  const {
+    data: persona,
+    isLoading,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ["persona", personaId],
     queryFn: () => api.get<Persona>(`/personas/${personaId}`),
+    // A 404 won't change on retry; other failures get the default retry.
+    retry: (failureCount, err) => !isNotFound(err) && failureCount < 1,
   });
 
   // Cache the same shape the Favorites page stores under this key;
@@ -59,6 +70,18 @@ function PersonaDetailPage() {
         <div className="h-4 bg-gray-200 rounded w-2/3 mb-8" />
         <div className="h-64 bg-gray-200 rounded" />
       </div>
+    );
+  }
+
+  // Only a 404 means the persona doesn't exist; anything else is a failure
+  // to load it, and saying "not found" would be wrong.
+  if (error && !persona && !isNotFound(error)) {
+    return (
+      <ErrorMessage
+        title="Couldn't load this persona"
+        error={error}
+        onRetry={() => refetch()}
+      />
     );
   }
 
@@ -179,6 +202,10 @@ function PersonaDetailPage() {
                 <button
                   onClick={() => toggleFavorite.mutate()}
                   disabled={toggleFavorite.isPending}
+                  aria-label={
+                    isFavorited ? "Remove from favorites" : "Save to favorites"
+                  }
+                  aria-pressed={isFavorited}
                   className="p-3 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors disabled:opacity-50"
                 >
                   <svg
@@ -198,11 +225,13 @@ function PersonaDetailPage() {
               </div>
             )}
 
-            {addToCart.error && (
-              <p role="alert" className="mt-3 text-red-600 text-sm">
-                Couldn't add to cart: {addToCart.error.message}
-              </p>
-            )}
+            <div className="mt-4">
+              <ActionError action="add to cart" error={addToCart.error} />
+              <ActionError
+                action={isFavorited ? "remove favorite" : "save favorite"}
+                error={toggleFavorite.error}
+              />
+            </div>
 
             {!user && !authLoading && (
               <p className="text-gray-500 text-sm">

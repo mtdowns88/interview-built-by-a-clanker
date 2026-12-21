@@ -38,14 +38,21 @@ export const personaSchema = z.object({
 
 export type Persona = z.infer<typeof personaSchema>;
 
+// Filters arrive as query-string text. A blank value means "not set";
+// anything else must be a real, non-negative number.
+const priceFilter = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z.coerce.number().finite().nonnegative().optional(),
+);
+
 export const personaFilterSchema = z.object({
-  q: z.string().optional(),
+  q: z.string().max(100).optional(),
   specialty: z
     .enum(["Engineering", "Design", "Data", "Security", "DevOps", "Product"])
     .optional(),
   tier: z.enum(["Starter", "Pro", "Enterprise"]).optional(),
-  minPrice: z.coerce.number().optional(),
-  maxPrice: z.coerce.number().optional(),
+  minPrice: priceFilter,
+  maxPrice: priceFilter,
   sort: z
     .enum(["price-asc", "price-desc", "rating-desc", "name-asc"])
     .optional(),

@@ -6,7 +6,22 @@ import type { Cart } from "@acme/shared";
 
 export const Route = createRootRoute({
   component: RootLayout,
+  notFoundComponent: NotFound,
 });
+
+function NotFound() {
+  return (
+    <div className="text-center py-16">
+      <h1 className="text-2xl font-bold text-gray-900 mb-2">Page not found</h1>
+      <p className="text-gray-600 mb-4">
+        There's nothing at this address.
+      </p>
+      <Link to="/" className="text-indigo-600 hover:text-indigo-700 font-medium">
+        Back to browse
+      </Link>
+    </div>
+  );
+}
 
 function RootLayout() {
   const { user, isLoading: authLoading, logout } = useAuth();
@@ -33,30 +48,10 @@ function RootLayout() {
                   Agentic Personas
                 </span>
               </Link>
-              <div className="hidden sm:flex items-center gap-4">
-                <Link
-                  to="/"
-                  className="text-gray-600 hover:text-gray-900 px-3 py-2 text-sm font-medium transition-colors [&.active]:text-indigo-600"
-                >
-                  Browse
-                </Link>
-                {user && (
-                  <Link
-                    to="/favorites"
-                    className="text-gray-600 hover:text-gray-900 px-3 py-2 text-sm font-medium transition-colors [&.active]:text-indigo-600"
-                  >
-                    Favorites
-                  </Link>
-                )}
-                {user && (
-                  <Link
-                    to="/orders"
-                    className="text-gray-600 hover:text-gray-900 px-3 py-2 text-sm font-medium transition-colors [&.active]:text-indigo-600"
-                  >
-                    Orders
-                  </Link>
-                )}
-              </div>
+              <NavLinks
+                signedIn={!!user}
+                className="hidden sm:flex items-center gap-4"
+              />
             </div>
 
             <div className="flex items-center gap-4">
@@ -64,6 +59,7 @@ function RootLayout() {
                 <>
                   <Link
                     to="/cart"
+                    aria-label={`Cart, ${cartCount} ${cartCount === 1 ? "item" : "items"}`}
                     className="relative text-gray-600 hover:text-gray-900 p-2 transition-colors"
                   >
                     <svg
@@ -118,12 +114,49 @@ function RootLayout() {
               )}
             </div>
           </div>
+
+          {/* On phones the links don't fit beside the logo: give them their own row. */}
+          <NavLinks
+            signedIn={!!user}
+            className="sm:hidden flex items-center gap-1 -mx-3 pb-2"
+          />
         </div>
       </nav>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <Outlet />
       </main>
+    </div>
+  );
+}
+
+const navLinkClass =
+  "text-gray-600 hover:text-gray-900 px-3 py-2 text-sm font-medium transition-colors [&.active]:text-indigo-600";
+
+/** Primary links, rendered once in the header row and once in the mobile row. */
+function NavLinks({
+  signedIn,
+  className,
+}: {
+  signedIn: boolean;
+  className: string;
+}) {
+  return (
+    <div className={className}>
+      {/* exact: every path starts with "/", so Browse would otherwise always look active. */}
+      <Link to="/" activeOptions={{ exact: true }} className={navLinkClass}>
+        Browse
+      </Link>
+      {signedIn && (
+        <Link to="/favorites" className={navLinkClass}>
+          Favorites
+        </Link>
+      )}
+      {signedIn && (
+        <Link to="/orders" className={navLinkClass}>
+          Orders
+        </Link>
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { api } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { queryClient } from "~/lib/queryClient";
 import { PersonaCard } from "~/components/PersonaCard";
+import { ActionError, ErrorMessage } from "~/components/ErrorMessage";
 import type { Persona } from "@acme/shared";
 
 export const Route = createFileRoute("/favorites")({
@@ -13,7 +14,7 @@ export const Route = createFileRoute("/favorites")({
 function FavoritesPage() {
   const { user, isLoading: authLoading } = useAuth();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["favorites"],
     queryFn: () => api.get<{ favorites: Persona[] }>("/favorites"),
     enabled: !!user,
@@ -61,11 +62,24 @@ function FavoritesPage() {
     );
   }
 
+  // Keep showing favorites if only a background refresh failed.
+  if (error && !data) {
+    return (
+      <ErrorMessage
+        title="Couldn't load your favorites"
+        error={error}
+        onRetry={() => refetch()}
+      />
+    );
+  }
+
   const favorites = data?.favorites ?? [];
 
   return (
     <div>
       <h1 className="text-3xl font-bold text-gray-900 mb-8">Your Favorites</h1>
+
+      <ActionError action="remove favorite" error={removeFavorite.error} />
 
       {favorites.length === 0 ? (
         <div className="text-center py-16">
@@ -86,8 +100,14 @@ function FavoritesPage() {
               <PersonaCard persona={persona} />
               <button
                 onClick={() => removeFavorite.mutate(persona.id)}
-                className="absolute top-4 right-4 p-2 bg-white rounded-full shadow hover:bg-gray-50 transition-colors"
+                // Avoid a second DELETE for the same favorite (which would 404).
+                disabled={
+                  removeFavorite.isPending &&
+                  removeFavorite.variables === persona.id
+                }
+                className="absolute top-4 right-4 p-2 bg-white rounded-full shadow hover:bg-gray-50 disabled:opacity-50 transition-colors"
                 title="Remove from favorites"
+                aria-label={`Remove ${persona.name} from favorites`}
               >
                 <svg
                   className="w-5 h-5 text-red-500 fill-red-500"

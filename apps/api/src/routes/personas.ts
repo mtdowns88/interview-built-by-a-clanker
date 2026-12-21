@@ -1,19 +1,16 @@
 import type { FastifyInstance } from "fastify";
+import { personaFilterSchema } from "@acme/shared";
 import { db } from "../db.js";
 
 export async function personaRoutes(app: FastifyInstance) {
-  app.get("/personas", async (request) => {
-    const query = request.query as Record<string, string | undefined>;
-    const filters = {
-      q: query.q,
-      specialty: query.specialty,
-      tier: query.tier,
-      minPrice: query.minPrice ? Number(query.minPrice) : undefined,
-      maxPrice: query.maxPrice ? Number(query.maxPrice) : undefined,
-      sort: query.sort,
-    };
-
-    return db.personas.search(filters);
+  app.get("/personas", async (request, reply) => {
+    // Reject bad filters rather than quietly returning nothing: e.g. minPrice=abc
+    // used to become NaN, which no price compares against.
+    const parsed = personaFilterSchema.safeParse(request.query);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.flatten() });
+    }
+    return db.personas.search(parsed.data);
   });
 
   app.get<{ Params: { id: string } }>("/personas/:id", async (request, reply) => {

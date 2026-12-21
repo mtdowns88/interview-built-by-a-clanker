@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { CartItem as CartItemType } from "@acme/shared";
+import { MAX_CART_QUANTITY, type CartItem as CartItemType } from "@acme/shared";
 
 interface CartItemProps {
   item: CartItemType;
@@ -21,10 +21,12 @@ export function CartItem({
         to="/personas/$personaId"
         params={{ personaId: item.personaId }}
         className="flex-shrink-0"
+        tabIndex={-1}
+        aria-hidden="true"
       >
         <img
           src={item.persona.avatarUrl}
-          alt={item.persona.name}
+          alt=""
           className="w-16 h-16 rounded-xl bg-gray-100"
         />
       </Link>
@@ -47,16 +49,22 @@ export function CartItem({
         <button
           onClick={() => onUpdateQuantity(item.quantity - 1)}
           disabled={disabled || item.quantity <= 1}
+          aria-label="Decrease quantity"
           className="w-8 h-8 flex items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           -
         </button>
-        <span className="w-8 text-center font-medium text-gray-900">
+        <span
+          aria-live="polite"
+          aria-label={`Quantity ${item.quantity}`}
+          className="w-8 text-center font-medium text-gray-900"
+        >
           {item.quantity}
         </span>
         <button
           onClick={() => onUpdateQuantity(item.quantity + 1)}
-          disabled={disabled}
+          disabled={disabled || item.quantity >= MAX_CART_QUANTITY}
+          aria-label="Increase quantity"
           className="w-8 h-8 flex items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           +
