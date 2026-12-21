@@ -1,35 +1,50 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { queryClient } from "~/lib/queryClient";
 import type { Cart, Order } from "@acme/shared";
+import { ErrorMessage } from "~/components/ErrorMessage";
 
 export const Route = createFileRoute("/checkout")({
   component: CheckoutPage,
 });
 
 function CheckoutPage() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [order, setOrder] = useState<Order | null>(null);
 
-  const { data: cart, isLoading } = useQuery({
+  const { data: cart, isLoading, error, refetch } = useQuery({
     queryKey: ["cart"],
     queryFn: () => api.get<Cart>("/cart"),
     enabled: !!user,
   });
 
+  // Two submits in the same tick (double Enter, double click) both get past
+  // the disabled button, which only updates after a re-render, and would
+  // place two orders. The ref is checked and set synchronously.
+  const submitting = useRef(false);
+
   const checkout = useMutation({
     mutationFn: () => api.post<Order>("/checkout", { name, email }),
+    onSettled: () => {
+      submitting.current = false;
+    },
     onSuccess: (data) => {
       setOrder(data);
       queryClient.invalidateQueries({ queryKey: ["cart"] });
+      queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
   });
+
+  // Still checking a saved token: don't flash the signed-out state.
+  if (authLoading) {
+    return <div className="animate-pulse h-64 bg-gray-100 rounded-xl" />;
+  }
 
   if (!user) {
     return (
@@ -64,18 +79,37 @@ function CheckoutPage() {
           Your agentic personas are being deployed to your workspace. You'll
           receive a confirmation email at {order.customerEmail}.
         </p>
-        <Link
-          to="/"
-          className="bg-indigo-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-indigo-700 transition-colors"
-        >
-          Continue Shopping
-        </Link>
+        <div className="flex flex-wrap items-center justify-center gap-4">
+          <Link
+            to="/"
+            className="bg-indigo-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-indigo-700 transition-colors"
+          >
+            Continue Shopping
+          </Link>
+          <Link
+            to="/orders"
+            className="px-6 py-3 rounded-lg font-medium text-indigo-600 hover:text-indigo-700 transition-colors"
+          >
+            View your orders
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (isLoading) {
     return <div className="animate-pulse h-96 bg-gray-100 rounded-xl" />;
+  }
+
+  // A failed load isn't an empty cart.
+  if (error && !cart) {
+    return (
+      <ErrorMessage
+        title="Couldn't load your cart"
+        error={error}
+        onRetry={() => refetch()}
+      />
+    );
   }
 
   if (!cart || cart.items.length === 0) {
@@ -124,6 +158,8 @@ function CheckoutPage() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (submitting.current) return;
+          submitting.current = true;
           checkout.mutate();
         }}
         className="bg-white rounded-xl border border-gray-200 p-6"
@@ -169,7 +205,7 @@ function CheckoutPage() {
         </div>
 
         {checkout.error && (
-          <p className="mt-4 text-red-600 text-sm">
+          <p role="alert" className="mt-4 text-red-600 text-sm">
             {checkout.error.message}
           </p>
         )}

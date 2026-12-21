@@ -1,4 +1,14 @@
-import type { Persona, User, CartItem, Order } from "@acme/shared";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { randomUUID } from "node:crypto";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Persona, User, Order } from "@acme/shared";
 
 interface StoredUser extends User {
   passwordHash: string;
@@ -11,22 +21,28 @@ interface CartEntry {
   quantity: number;
 }
 
-export const personas = new Map<string, Persona>();
-const users = new Map<string, StoredUser>();
-export const cartItems = new Map<string, CartEntry>();
-export const favorites = new Map<string, Set<string>>(); // userId -> Set<personaId>
-const orders = new Map<string, Order>();
-
-let cartItemCounter = 0;
-let orderCounter = 0;
-
-function nextCartItemId(): string {
-  return `cart-${++cartItemCounter}`;
+/**
+ * On-disk format. Personas are catalog data seeded from code below and are
+ * not stored; everything users create is.
+ */
+interface DataFile {
+  version: 1;
+  counters: { cartItem: number; order: number };
+  users: StoredUser[];
+  cartItems: CartEntry[];
+  favorites: Record<string, string[]>; // userId -> personaIds
+  orders: Order[];
 }
 
-function nextOrderId(): string {
-  return `order-${++orderCounter}`;
-}
+/**
+ * Where data is stored. DATA_FILE overrides it (relative paths resolve against
+ * the working directory). The default is apps/api/data/db.json, resolved from
+ * this module so it's the same file whether running from src/ or dist/.
+ */
+export const DATA_FILE = resolve(
+  process.env.DATA_FILE ??
+    fileURLToPath(new URL("../data/db.json", import.meta.url)),
+);
 
 const seedPersonas: Persona[] = [
   {
@@ -316,15 +332,86 @@ const seedPersonas: Persona[] = [
   },
 ];
 
-function seedDatabase() {
-  for (const persona of seedPersonas) {
-    personas.set(persona.id, persona);
+const personas = new Map<string, Persona>(
+  seedPersonas.map((p) => [p.id, p]),
+);
+const users = new Map<string, StoredUser>();
+const cartItems = new Map<string, CartEntry>();
+const favorites = new Map<string, Set<string>>(); // userId -> Set<personaId>
+const orders = new Map<string, Order>();
+const counters = { cartItem: 0, order: 0 };
+
+function load(): void {
+  if (!existsSync(DATA_FILE)) return; // first run: start empty
+
+  let data: DataFile;
+  try {
+    data = JSON.parse(readFileSync(DATA_FILE, "utf8"));
+  } catch (err) {
+    // Refuse to start rather than silently overwrite a file we can't read.
+    throw new Error(
+      `Could not read data file ${DATA_FILE}: ${(err as Error).message}. ` +
+        "Fix it, or delete it to start with an empty database.",
+    );
   }
+  if (data.version !== 1) {
+    throw new Error(
+      `Unsupported data file version ${data.version} in ${DATA_FILE}`,
+    );
+  }
+
+  counters.cartItem = data.counters.cartItem ?? 0;
+  counters.order = data.counters.order ?? 0;
+  for (const user of data.users) users.set(user.id, user);
+  for (const entry of data.cartItems) cartItems.set(entry.id, entry);
+  for (const [userId, ids] of Object.entries(data.favorites)) {
+    favorites.set(userId, new Set(ids));
+  }
+  for (const order of data.orders) orders.set(order.id, order);
 }
 
-seedDatabase();
+function save(): void {
+  const data: DataFile = {
+    version: 1,
+    counters,
+    users: [...users.values()],
+    cartItems: [...cartItems.values()],
+    favorites: Object.fromEntries(
+      [...favorites].map(([userId, ids]) => [userId, [...ids]]),
+    ),
+    orders: [...orders.values()],
+  };
+  mkdirSync(dirname(DATA_FILE), { recursive: true });
+  // Write to a temp file, then rename over the real one. Rename is atomic, so
+  // a crash mid-write can never leave a truncated or half-written db.json.
+  const tmp = `${DATA_FILE}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(data, null, 2));
+  renameSync(tmp, DATA_FILE);
+}
+
+// Writes inside db.transaction() are saved once, together, at the end.
+let transactionDepth = 0;
+function persist(): void {
+  if (transactionDepth === 0) save();
+}
+
+load();
 
 export const db = {
+  /**
+   * Run several writes and save them as one. Use it when changes must land
+   * together, e.g. creating an order and emptying the cart it came from.
+   */
+  transaction<T>(fn: () => T): T {
+    transactionDepth++;
+    try {
+      return fn();
+    } finally {
+      transactionDepth--;
+      persist();
+    }
+  },
+
   personas: {
     getAll(): Persona[] {
       return Array.from(personas.values());
@@ -362,7 +449,7 @@ export const db = {
       }
 
       if (filters.minPrice !== undefined) {
-        results = results.filter((p) => p.price <= filters.minPrice!);
+        results = results.filter((p) => p.price >= filters.minPrice!);
       }
 
       if (filters.maxPrice !== undefined) {
@@ -395,10 +482,18 @@ export const db = {
       return users.get(id);
     },
     getByEmail(email: string): StoredUser | undefined {
-      return Array.from(users.values()).find((u) => u.email === email);
+      const normalized = email.trim().toLowerCase();
+      return Array.from(users.values()).find(
+        (u) => u.email.toLowerCase() === normalized,
+      );
     },
-    create(user: StoredUser): StoredUser {
+    create(input: Omit<StoredUser, "id">): StoredUser {
+      // Random, never-reused IDs: auth tokens carry the user ID, so a counter
+      // that restarts (e.g. after deleting the data file) would let an old
+      // token sign in as whoever is given that ID next.
+      const user: StoredUser = { id: `user-${randomUUID()}`, ...input };
       users.set(user.id, user);
+      persist();
       return user;
     },
   },
@@ -419,28 +514,31 @@ export const db = {
 
       if (existing) {
         existing.quantity += quantity;
-        cartItems.set(existing.id, existing);
+        persist();
         return existing;
       }
 
       const entry: CartEntry = {
-        id: nextCartItemId(),
+        id: `cart-${++counters.cartItem}`,
         userId,
         personaId,
         quantity,
       };
       cartItems.set(entry.id, entry);
+      persist();
       return entry;
     },
     update(id: string, quantity: number): CartEntry | undefined {
       const item = cartItems.get(id);
       if (!item) return undefined;
       item.quantity = quantity;
-      cartItems.set(id, item);
+      persist();
       return item;
     },
     remove(id: string): boolean {
-      return cartItems.delete(id);
+      const removed = cartItems.delete(id);
+      if (removed) persist();
+      return removed;
     },
     clearForUser(userId: string): void {
       for (const [id, item] of cartItems) {
@@ -448,6 +546,7 @@ export const db = {
           cartItems.delete(id);
         }
       }
+      persist();
     },
   },
 
@@ -460,11 +559,14 @@ export const db = {
         favorites.set(userId, new Set());
       }
       favorites.get(userId)!.add(personaId);
+      persist();
     },
     remove(userId: string, personaId: string): boolean {
       const set = favorites.get(userId);
       if (!set) return false;
-      return set.delete(personaId);
+      const removed = set.delete(personaId);
+      if (removed) persist();
+      return removed;
     },
     isFavorite(userId: string, personaId: string): boolean {
       return favorites.get(userId)?.has(personaId) ?? false;
@@ -472,14 +574,14 @@ export const db = {
   },
 
   orders: {
-    create(order: Order): Order {
+    create(input: Omit<Order, "id">): Order {
+      const order: Order = { id: `order-${++counters.order}`, ...input };
       orders.set(order.id, order);
+      persist();
       return order;
     },
     getByUserId(userId: string): Order[] {
       return Array.from(orders.values()).filter((o) => o.userId === userId);
     },
   },
-
-  _nextOrderId: nextOrderId,
 };

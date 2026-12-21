@@ -1,10 +1,14 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { api } from "~/lib/api";
+import { api, ApiError } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { queryClient } from "~/lib/queryClient";
 import { StarRating } from "~/components/StarRating";
+import { ActionError, ErrorMessage } from "~/components/ErrorMessage";
 import type { Persona, Cart } from "@acme/shared";
+
+const isNotFound = (err: unknown) =>
+  err instanceof ApiError && err.status === 404;
 
 export const Route = createFileRoute("/personas/$personaId")({
   component: PersonaDetailPage,
@@ -12,19 +16,28 @@ export const Route = createFileRoute("/personas/$personaId")({
 
 function PersonaDetailPage() {
   const { personaId } = Route.useParams();
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const navigate = useNavigate();
 
-  const { data: persona, isLoading } = useQuery({
+  const {
+    data: persona,
+    isLoading,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ["persona", personaId],
     queryFn: () => api.get<Persona>(`/personas/${personaId}`),
+    // A 404 won't change on retry; other failures get the default retry.
+    retry: (failureCount, err) => !isNotFound(err) && failureCount < 1,
   });
 
+  // Cache the same shape the Favorites page stores under this key;
+  // `select` derives the id list without changing what's cached.
   const { data: favorites = [] } = useQuery({
     queryKey: ["favorites"],
-    queryFn: async () => {
-      const res = await api.get<{ favorites: Persona[] }>("/favorites");
-      return res.favorites.map((p) => p.id);
-    },
+    queryFn: () => api.get<{ favorites: Persona[] }>("/favorites"),
+    select: (res) => res.favorites.map((p) => p.id),
+    enabled: !!user,
   });
 
   const isFavorited = favorites.includes(personaId);
@@ -32,14 +45,17 @@ function PersonaDetailPage() {
   const addToCart = useMutation({
     mutationFn: () =>
       api.post<Cart>("/cart", { personaId, quantity: 1 }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["cart"] });
+    onSuccess: (cart) => {
+      // The response is the updated cart: cache it so the cart page (and the
+      // navbar badge) render it immediately, then take the user there.
+      queryClient.setQueryData(["cart"], cart);
+      navigate({ to: "/cart" });
     },
   });
 
   const toggleFavorite = useMutation({
     mutationFn: () =>
-      !isFavorited
+      isFavorited
         ? api.delete(`/favorites/${personaId}`)
         : api.post("/favorites", { personaId }),
     onSuccess: () => {
@@ -54,6 +70,18 @@ function PersonaDetailPage() {
         <div className="h-4 bg-gray-200 rounded w-2/3 mb-8" />
         <div className="h-64 bg-gray-200 rounded" />
       </div>
+    );
+  }
+
+  // Only a 404 means the persona doesn't exist; anything else is a failure
+  // to load it, and saying "not found" would be wrong.
+  if (error && !persona && !isNotFound(error)) {
+    return (
+      <ErrorMessage
+        title="Couldn't load this persona"
+        error={error}
+        onRetry={() => refetch()}
+      />
     );
   }
 
@@ -174,6 +202,10 @@ function PersonaDetailPage() {
                 <button
                   onClick={() => toggleFavorite.mutate()}
                   disabled={toggleFavorite.isPending}
+                  aria-label={
+                    isFavorited ? "Remove from favorites" : "Save to favorites"
+                  }
+                  aria-pressed={isFavorited}
                   className="p-3 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors disabled:opacity-50"
                 >
                   <svg
@@ -193,7 +225,15 @@ function PersonaDetailPage() {
               </div>
             )}
 
-            {!user && (
+            <div className="mt-4">
+              <ActionError action="add to cart" error={addToCart.error} />
+              <ActionError
+                action={isFavorited ? "remove favorite" : "save favorite"}
+                error={toggleFavorite.error}
+              />
+            </div>
+
+            {!user && !authLoading && (
               <p className="text-gray-500 text-sm">
                 <Link to="/login" className="text-indigo-600 hover:text-indigo-700">
                   Sign in

@@ -44,6 +44,7 @@ export function FilterPanel({
               onClick={() =>
                 onSpecialtyChange(specialty === s ? undefined : s)
               }
+              aria-pressed={specialty === s}
               className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors text-left ${
                 specialty === s
                   ? "bg-indigo-100 text-indigo-700"
@@ -63,6 +64,7 @@ export function FilterPanel({
             <button
               key={t}
               onClick={() => onTierChange(tier === t ? undefined : t)}
+              aria-pressed={tier === t}
               className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors text-left ${
                 tier === t
                   ? "bg-indigo-100 text-indigo-700"
@@ -76,8 +78,14 @@ export function FilterPanel({
       </div>
 
       <div>
-        <h3 className="text-sm font-semibold text-gray-900 mb-3">Sort By</h3>
+        <label
+          htmlFor="sort"
+          className="block text-sm font-semibold text-gray-900 mb-3"
+        >
+          Sort By
+        </label>
         <select
+          id="sort"
           value={sort ?? ""}
           onChange={(e) =>
             onSortChange(e.target.value || undefined)

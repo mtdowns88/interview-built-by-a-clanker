@@ -1,9 +1,11 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useRef } from "react";
 import { api } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { queryClient } from "~/lib/queryClient";
 import { CartItem } from "~/components/CartItem";
+import { ActionError, ErrorMessage } from "~/components/ErrorMessage";
 import type { Cart } from "@acme/shared";
 
 export const Route = createFileRoute("/cart")({
@@ -11,29 +13,62 @@ export const Route = createFileRoute("/cart")({
 });
 
 function CartPage() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
 
-  const { data: cart, isLoading } = useQuery({
+  const { data: cart, isLoading, error, refetch } = useQuery({
     queryKey: ["cart"],
     queryFn: () => api.get<Cart>("/cart"),
     enabled: !!user,
   });
 
+  // Quantities are sent as absolute values computed from what's on screen, so
+  // only one cart change may be in flight at a time. `isPending` alone isn't
+  // enough: it only disables the buttons after a re-render, and clicks that
+  // arrive before that would all build on the same stale quantity. The ref
+  // is checked and set synchronously, so those extra clicks are dropped.
+  const inFlight = useRef(false);
+  const release = () => {
+    inFlight.current = false;
+  };
+  const runExclusive = (fn: () => void) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    fn();
+  };
+
+  // The API responds with the updated cart, so write it straight into the cache
+  // rather than invalidating: there's no window where the UI shows a stale
+  // quantity that the next click would build on.
   const updateQuantity = useMutation({
     mutationFn: ({ itemId, quantity }: { itemId: string; quantity: number }) =>
       api.put<Cart>(`/cart/${itemId}`, { quantity }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["cart"] });
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["cart"], updated);
     },
+    onSettled: release,
   });
 
   const removeItem = useMutation({
     mutationFn: (itemId: string) => api.delete<Cart>(`/cart/${itemId}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["cart"] });
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["cart"], updated);
     },
+    onSettled: release,
   });
+
+  const isUpdating = updateQuantity.isPending || removeItem.isPending;
+
+  // Show whichever cart change failed most recently.
+  const actionError =
+    updateQuantity.submittedAt >= removeItem.submittedAt
+      ? { action: "update quantity", error: updateQuantity.error }
+      : { action: "remove item", error: removeItem.error };
+
+  // Still checking a saved token: don't flash the signed-out state.
+  if (authLoading) {
+    return <div className="animate-pulse h-64 bg-gray-100 rounded-xl" />;
+  }
 
   if (!user) {
     return (
@@ -61,6 +96,18 @@ function CartPage() {
     );
   }
 
+  // A failed load isn't an empty cart. (If a background refresh fails while a
+  // cart is already showing, keep showing it.)
+  if (error && !cart) {
+    return (
+      <ErrorMessage
+        title="Couldn't load your cart"
+        error={error}
+        onRetry={() => refetch()}
+      />
+    );
+  }
+
   if (!cart || cart.items.length === 0) {
     return (
       <div className="text-center py-16">
@@ -84,6 +131,8 @@ function CartPage() {
     <div>
       <h1 className="text-3xl font-bold text-gray-900 mb-8">Your Cart</h1>
 
+      <ActionError action={actionError.action} error={actionError.error} />
+
       <div className="flex flex-col lg:flex-row gap-8">
         <div className="flex-1 space-y-4">
           {cart.items.map((item) => (
@@ -91,9 +140,12 @@ function CartPage() {
               key={item.id}
               item={item}
               onUpdateQuantity={(quantity) =>
-                updateQuantity.mutate({ itemId: item.id, quantity })
+                runExclusive(() =>
+                  updateQuantity.mutate({ itemId: item.id, quantity }),
+                )
               }
-              onRemove={() => removeItem.mutate(item.id)}
+              onRemove={() => runExclusive(() => removeItem.mutate(item.id))}
+              disabled={isUpdating}
             />
           ))}
         </div>

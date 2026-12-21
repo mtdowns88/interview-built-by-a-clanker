@@ -5,3 +5,6 @@ dist/
 .env
 .env.local
 .vite/
+
+# API data file (see DATA_FILE in README)
+apps/api/data/
