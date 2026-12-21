@@ -11,7 +11,7 @@ export const Route = createFileRoute("/favorites")({
 });
 
 function FavoritesPage() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
 
   const { data, isLoading } = useQuery({
     queryKey: ["favorites"],
@@ -26,6 +26,11 @@ function FavoritesPage() {
       queryClient.invalidateQueries({ queryKey: ["favorites"] });
     },
   });
+
+  // Still checking a saved token: don't flash the signed-out state.
+  if (authLoading) {
+    return <div className="animate-pulse h-64 bg-gray-100 rounded-xl" />;
+  }
 
   if (!user) {
     return (

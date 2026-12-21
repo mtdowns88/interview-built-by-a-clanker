@@ -11,7 +11,7 @@ export const Route = createFileRoute("/checkout")({
 });
 
 function CheckoutPage() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -28,8 +28,14 @@ function CheckoutPage() {
     onSuccess: (data) => {
       setOrder(data);
       queryClient.invalidateQueries({ queryKey: ["cart"] });
+      queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
   });
+
+  // Still checking a saved token: don't flash the signed-out state.
+  if (authLoading) {
+    return <div className="animate-pulse h-64 bg-gray-100 rounded-xl" />;
+  }
 
   if (!user) {
     return (
@@ -64,12 +70,20 @@ function CheckoutPage() {
           Your agentic personas are being deployed to your workspace. You'll
           receive a confirmation email at {order.customerEmail}.
         </p>
-        <Link
-          to="/"
-          className="bg-indigo-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-indigo-700 transition-colors"
-        >
-          Continue Shopping
-        </Link>
+        <div className="flex flex-wrap items-center justify-center gap-4">
+          <Link
+            to="/"
+            className="bg-indigo-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-indigo-700 transition-colors"
+          >
+            Continue Shopping
+          </Link>
+          <Link
+            to="/orders"
+            className="px-6 py-3 rounded-lg font-medium text-indigo-600 hover:text-indigo-700 transition-colors"
+          >
+            View your orders
+          </Link>
+        </div>
       </div>
     );
   }

@@ -1,15 +1,18 @@
 import { z } from "zod";
 
+// Emails are case-insensitive: normalize so "A@x.com" and "a@x.com" are one account.
+const emailSchema = z.string().trim().toLowerCase().email();
+
 export const registerSchema = z.object({
   username: z.string().min(3).max(30),
-  email: z.string().email(),
+  email: emailSchema,
   password: z.string().min(6),
 });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const loginSchema = z.object({
-  email: z.string().email(),
+  email: emailSchema,
   password: z.string(),
 });
 

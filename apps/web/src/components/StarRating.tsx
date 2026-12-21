@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 interface StarRatingProps {
   rating: number;
   size?: "sm" | "md";
@@ -5,6 +7,9 @@ interface StarRatingProps {
 
 export function StarRating({ rating, size = "md" }: StarRatingProps) {
   const starSize = size === "sm" ? "w-4 h-4" : "w-5 h-5";
+  // SVG ids are global to the page, so each rating needs its own gradient id.
+  // Strip characters React's ids may contain that aren't safe in url(#…).
+  const gradientId = `half-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   return (
     <div className="flex items-center gap-0.5">
@@ -14,13 +19,13 @@ export function StarRating({ rating, size = "md" }: StarRatingProps) {
           <svg
             key={i}
             className={`${starSize} ${fill > 0 ? "text-yellow-400" : "text-gray-200"}`}
-            fill={fill >= 1 ? "currentColor" : fill > 0 ? "url(#half)" : "none"}
+            fill={fill >= 1 ? "currentColor" : fill > 0 ? `url(#${gradientId})` : "none"}
             stroke="currentColor"
             viewBox="0 0 24 24"
           >
             {fill > 0 && fill < 1 && (
               <defs>
-                <linearGradient id="half">
+                <linearGradient id={gradientId}>
                   <stop offset={`${fill * 100}%`} stopColor="currentColor" />
                   <stop offset={`${fill * 100}%`} stopColor="transparent" />
                 </linearGradient>

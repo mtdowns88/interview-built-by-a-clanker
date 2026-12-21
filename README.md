@@ -20,6 +20,33 @@ pnpm dev
 - Frontend: http://localhost:5173
 - API: http://localhost:3001
 
+### Configuration
+
+Everything works locally with no configuration. These environment variables override the defaults:
+
+| Variable | App | Default | Purpose |
+|---|---|---|---|
+| `VITE_API_URL` | web | Port 3001 on the host that served the page | Base URL of the API (read at build time) |
+| `PORT` | api | `3001` | Port the API listens on |
+| `HOST` | api | `0.0.0.0` | Interface the API binds to |
+| `CORS_ORIGIN` | api | Any loopback origin (`localhost`, `127.0.0.1`, `[::1]`, any port) | Comma-separated browser origins allowed to call the API. **Required in production.** |
+| `JWT_SECRET` | api | A fixed dev secret | Secret for signing auth tokens. **Required in production.** |
+| `DATA_FILE` | api | `apps/api/data/db.json` | JSON file where users, carts, favorites and orders are stored |
+
+To open the app from another device on your network, allow its origin, e.g. `CORS_ORIGIN=http://192.168.1.20:5173 pnpm dev`.
+
+### Data
+
+The API saves users, carts, favorites and orders to `DATA_FILE`, so they survive restarts. The file is created on the first write and is git-ignored. The persona catalog is seed data in `apps/api/src/db.ts` and isn't stored in the file.
+
+To start over with an empty database, stop the API and delete the file:
+
+```bash
+rm apps/api/data/db.json
+```
+
+The file is meant for one API process at a time. Two processes writing the same file will overwrite each other's changes.
+
 ## Your Task
 
 There are bugs scattered throughout the frontend, backend, and shared packages. Some will be immediately obvious (build failures, runtime crashes), while others are more subtle (incorrect behavior, broken features).

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
-import type { Persona } from "@acme/shared";
-import { db, favorites as favoritesStore, personas as personasStore } from "../db.js";
+import { addFavoriteSchema, type Persona } from "@acme/shared";
+import { db } from "../db.js";
 import { authenticate } from "../middleware/auth.js";
 
 export async function favoriteRoutes(app: FastifyInstance) {
@@ -8,14 +8,10 @@ export async function favoriteRoutes(app: FastifyInstance) {
 
   app.get("/favorites", async (request) => {
     const { id: userId } = request.user as { id: string };
-    const userFavs = favoritesStore.get(userId);
     const result: Persona[] = [];
-
-    if (userFavs) {
-      for (const pid of userFavs) {
-        const persona = personasStore.get(pid);
-        if (persona) result.push(persona);
-      }
+    for (const personaId of db.favorites.getByUserId(userId)) {
+      const persona = db.personas.getById(personaId);
+      if (persona) result.push(persona);
     }
 
     return { favorites: result };
@@ -23,11 +19,12 @@ export async function favoriteRoutes(app: FastifyInstance) {
 
   app.post("/favorites", async (request, reply) => {
     const { id: userId } = request.user as { id: string };
-    const { personaId } = request.body as { personaId: string };
-
-    if (!personaId) {
-      return reply.status(400).send({ error: "personaId is required" });
+    const parsed = addFavoriteSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.flatten() });
     }
+
+    const { personaId } = parsed.data;
 
     const persona = db.personas.getById(personaId);
     if (!persona) {

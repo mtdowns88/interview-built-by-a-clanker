@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useRef } from "react";
 import { api } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { queryClient } from "~/lib/queryClient";
@@ -11,7 +12,7 @@ export const Route = createFileRoute("/cart")({
 });
 
 function CartPage() {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
 
   const { data: cart, isLoading } = useQuery({
@@ -20,20 +21,47 @@ function CartPage() {
     enabled: !!user,
   });
 
+  // Quantities are sent as absolute values computed from what's on screen, so
+  // only one cart change may be in flight at a time. `isPending` alone isn't
+  // enough: it only disables the buttons after a re-render, and clicks that
+  // arrive before that would all build on the same stale quantity. The ref
+  // is checked and set synchronously, so those extra clicks are dropped.
+  const inFlight = useRef(false);
+  const release = () => {
+    inFlight.current = false;
+  };
+  const runExclusive = (fn: () => void) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    fn();
+  };
+
+  // The API responds with the updated cart, so write it straight into the cache
+  // rather than invalidating: there's no window where the UI shows a stale
+  // quantity that the next click would build on.
   const updateQuantity = useMutation({
     mutationFn: ({ itemId, quantity }: { itemId: string; quantity: number }) =>
       api.put<Cart>(`/cart/${itemId}`, { quantity }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["cart"] });
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["cart"], updated);
     },
+    onSettled: release,
   });
 
   const removeItem = useMutation({
     mutationFn: (itemId: string) => api.delete<Cart>(`/cart/${itemId}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["cart"] });
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["cart"], updated);
     },
+    onSettled: release,
   });
+
+  const isUpdating = updateQuantity.isPending || removeItem.isPending;
+
+  // Still checking a saved token: don't flash the signed-out state.
+  if (authLoading) {
+    return <div className="animate-pulse h-64 bg-gray-100 rounded-xl" />;
+  }
 
   if (!user) {
     return (
@@ -91,9 +119,12 @@ function CartPage() {
               key={item.id}
               item={item}
               onUpdateQuantity={(quantity) =>
-                updateQuantity.mutate({ itemId: item.id, quantity })
+                runExclusive(() =>
+                  updateQuantity.mutate({ itemId: item.id, quantity }),
+                )
               }
-              onRemove={() => removeItem.mutate(item.id)}
+              onRemove={() => runExclusive(() => removeItem.mutate(item.id))}
+              disabled={isUpdating}
             />
           ))}
         </div>

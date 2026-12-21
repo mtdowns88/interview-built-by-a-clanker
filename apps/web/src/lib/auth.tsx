@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { User, AuthResponse } from "@acme/shared";
 import { api, ApiError } from "./api";
+import { queryClient } from "./queryClient";
 
 interface AuthContextType {
   user: User | null;
@@ -38,7 +39,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(u);
       })
       .catch((err) => {
-        if (err instanceof ApiError && err.status === 401) {
+        // 401: token invalid/expired. 404: token is valid but its user no
+        // longer exists (e.g. the in-memory API restarted). Either way it's stale.
+        if (
+          err instanceof ApiError &&
+          (err.status === 401 || err.status === 404)
+        ) {
           localStorage.removeItem("auth_token");
           setToken(null);
         }
@@ -53,8 +59,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    localStorage.removeItem("auth_token");
     setToken(null);
     setUser(null);
+    // Drop the signed-out user's cached cart/favorites so the next user can't see them.
+    queryClient.clear();
   }, []);
 
   return (

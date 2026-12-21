@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { api } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
@@ -12,19 +12,21 @@ export const Route = createFileRoute("/personas/$personaId")({
 
 function PersonaDetailPage() {
   const { personaId } = Route.useParams();
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const navigate = useNavigate();
 
   const { data: persona, isLoading } = useQuery({
     queryKey: ["persona", personaId],
     queryFn: () => api.get<Persona>(`/personas/${personaId}`),
   });
 
+  // Cache the same shape the Favorites page stores under this key;
+  // `select` derives the id list without changing what's cached.
   const { data: favorites = [] } = useQuery({
     queryKey: ["favorites"],
-    queryFn: async () => {
-      const res = await api.get<{ favorites: Persona[] }>("/favorites");
-      return res.favorites.map((p) => p.id);
-    },
+    queryFn: () => api.get<{ favorites: Persona[] }>("/favorites"),
+    select: (res) => res.favorites.map((p) => p.id),
+    enabled: !!user,
   });
 
   const isFavorited = favorites.includes(personaId);
@@ -32,14 +34,17 @@ function PersonaDetailPage() {
   const addToCart = useMutation({
     mutationFn: () =>
       api.post<Cart>("/cart", { personaId, quantity: 1 }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["cart"] });
+    onSuccess: (cart) => {
+      // The response is the updated cart: cache it so the cart page (and the
+      // navbar badge) render it immediately, then take the user there.
+      queryClient.setQueryData(["cart"], cart);
+      navigate({ to: "/cart" });
     },
   });
 
   const toggleFavorite = useMutation({
     mutationFn: () =>
-      !isFavorited
+      isFavorited
         ? api.delete(`/favorites/${personaId}`)
         : api.post("/favorites", { personaId }),
     onSuccess: () => {
@@ -193,7 +198,13 @@ function PersonaDetailPage() {
               </div>
             )}
 
-            {!user && (
+            {addToCart.error && (
+              <p role="alert" className="mt-3 text-red-600 text-sm">
+                Couldn't add to cart: {addToCart.error.message}
+              </p>
+            )}
+
+            {!user && !authLoading && (
               <p className="text-gray-500 text-sm">
                 <Link to="/login" className="text-indigo-600 hover:text-indigo-700">
                   Sign in

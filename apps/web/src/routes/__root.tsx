@@ -9,11 +9,12 @@ export const Route = createRootRoute({
 });
 
 function RootLayout() {
-  const { user, logout } = useAuth();
+  const { user, isLoading: authLoading, logout } = useAuth();
   const router = useRouter();
 
   const { data: cart } = useQuery({
-    queryKey: ["cart-count"],
+    // Same key as the cart page so cart mutations refresh the badge too.
+    queryKey: ["cart"],
     queryFn: () => api.get<Cart>("/cart"),
     enabled: !!user,
   });
@@ -47,11 +48,19 @@ function RootLayout() {
                     Favorites
                   </Link>
                 )}
+                {user && (
+                  <Link
+                    to="/orders"
+                    className="text-gray-600 hover:text-gray-900 px-3 py-2 text-sm font-medium transition-colors [&.active]:text-indigo-600"
+                  >
+                    Orders
+                  </Link>
+                )}
               </div>
             </div>
 
             <div className="flex items-center gap-4">
-              {user ? (
+              {authLoading ? null : user ? (
                 <>
                   <Link
                     to="/cart"
